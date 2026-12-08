@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Trace the process boundaries of one Nexus AI chat request.">
+  <title>01 · Where your request runs</title>
+  <link rel="stylesheet" href="../assets/course.css">
+  <script src="../assets/practice.js" defer></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="site-header">
+    <a class="brand" href="../index.html">NEXUS / FIELD NOTES</a>
+    <nav aria-label="Course navigation"><a href="../PLAN.md">Roadmap</a><a href="../reference/architecture-and-glossary.html">Reference</a></nav>
+  </header>
+  <main id="main" class="reading">
+    <header class="hero">
+      <p class="eyebrow">Session 01 / Lesson 01</p>
+      <h1>Where your<br>request runs.</h1>
+      <p class="lede">Your first debugging skill: identify which process owns the work before searching for the bug.</p>
+      <div class="meta"><span>8-minute lesson</span><span>10-minute code trace</span><span>5-minute explain-back</span></div>
+    </header>
+    <aside class="note"><p><strong>Your tangible win:</strong> explain why closing a tab and stopping the background worker affect different parts of Nexus.</p></aside>
+
+    <section aria-labelledby="map">
+      <h2 id="map">Three places where app code runs</h2>
+      <p>Imagine sending “Explain database indexes.” The browser sends the message. The API starts a run, chooses a graph path, and orchestrates model calls. Events carry the answer back to the browser as it arrives.</p>
+      <div class="lanes" aria-label="Execution locations">
+        <section class="lane"><h3>Browser</h3><p>React shows your messages. A fetch response carries SSE events; the chat hook accumulates text.</p><p><code>openStream</code><br><code>useChatRun</code></p></section>
+        <section class="lane"><h3>API process</h3><p>FastAPI accepts the request. An asyncio task drives LangGraph, emits events, and saves the outcome.</p><p><code>RunService</code><br><code>graph.astream</code></p></section>
+        <section class="lane"><h3>Worker process</h3><p>A separate loop claims durable jobs from Postgres and calls the corresponding handler.</p><p><code>queue.claim</code><br><code>_job_loop</code></p></section>
+      </div>
+      <p class="flow"><strong>Ordinary chat:</strong> browser → API run → model provider → API events → browser.<br><strong>Background work:</strong> API transaction → Postgres job row → worker → stored result.</p>
+      <p>Postgres stores messages, checkpoints, and jobs; it is shared storage, not the Python worker. In real-model mode the model provider performs inference outside the app. The API orchestrates those calls; fake-model exercises use local scripted responses.</p>
+      <p class="source">Evidence: <a href="../../../backend/app/api/chat.py">chat.py · send_message / _frames</a>, <a href="../../../backend/app/services/runs.py">runs.py · _launch / _drive</a>, <a href="../../../backend/app/worker.py">worker.py · _job_loop</a>, <a href="../../../backend/app/llm/factory.py">factory.py · get_model</a>.</p>
+    </section>
+
+    <section aria-labelledby="async">
+      <h2 id="async">“Async” does not mean “in the worker”</h2>
+      <p>Find <code>RunService._launch</code>. Its important operation is:</p>
+      <pre><code>asyncio.create_task(
+    self._execute(run, graph_input, display_name, override, checkpoint_id, trace_name)
+)</code></pre>
+      <p>That schedules work in the API process. It does not insert a job or send work to another process. Later, <code>_drive</code> iterates the graph stream and puts answer deltas in <code>run.events</code>. The HTTP response generator reads that in-memory queue.</p>
+      <p>Compare this with <code>queue.enqueue</code>: it inserts a row into the jobs table using the caller's transaction. After commit, a worker can claim it. For example, <code>DocumentsService.create</code> saves a pending PDF document and a <code>render_document</code> job together.</p>
+      <p class="source">Evidence: <a href="../../../backend/app/jobs/queue.py">queue.py · enqueue / claim</a> and <a href="../../../backend/app/services/documents.py">documents.py · DocumentsService.create</a>. The two queues have different purposes: <code>run.events</code> transports live events in memory; the Postgres jobs table stores background work.</p>
+    </section>
+
+    <section aria-labelledby="connection">
+      <h2 id="connection">A connection is not the run</h2>
+      <p>The SSE connection delivers events to the browser. The run owns the work. Disconnecting ends delivery to that browser; the API task can continue and save its result. The Stop button explicitly calls the cancel endpoint.</p>
+      <p>This does not make the API task durable across an API crash. Saved messages and checkpoints are durable; the executing Python task is not. Nexus has separate recovery handling for stale runs.</p>
+      <p>Later, an approval interrupt will show another boundary: the graph pauses, the current stream ends, and a resume POST starts a new stream using the saved graph thread.</p>
+      <p class="source">Primary reading: <a href="../../../adr/0006-sse-streaming-protocol.md">ADR-0006 · transport, run lease, and reaper</a>. Protocol background: <a href="https://developer.mozilla.org/en-US/docs/Web/API/Server-sent_events/Using_server-sent_events">MDN's SSE guide</a>. Save the parser details for session 2.</p>
+    </section>
+
+    <section aria-labelledby="practice">
+      <h2 id="practice">Predict before checking</h2>
+      <p>Choose an answer and explain it to yourself. Feedback points you back to the mechanism.</p>
+      <noscript><p class="note">JavaScript is off. Make your predictions, then use the answer key below. The code walkthrough still works.</p></noscript>
+      <form class="quiz" aria-labelledby="q1">
+        <fieldset><legend id="q1">1. The worker stops, but the API, database, and model provider remain healthy. What can happen to an ordinary chat already running?</legend>
+          <label class="option"><input type="radio" name="worker" value="chat" data-correct="true" data-feedback="The API task drives this chat. Follow-up title or memory jobs may wait for a worker.">Existing chat can continue</label>
+          <label class="option"><input type="radio" name="worker" value="stop" data-feedback="Find _launch: it creates an asyncio task in the API process, not a worker job.">Every chat stops immediately</label>
+          <label class="option"><input type="radio" name="worker" value="browser" data-feedback="The browser displays events. It does not take over the API's model orchestration.">Browser takes over generation</label>
+        </fieldset>
+        <div class="actions"><button type="submit" disabled>Check prediction</button><button class="secondary" type="reset">Try again</button></div>
+        <p class="feedback" role="status" aria-live="polite" aria-atomic="true"></p>
+      </form>
+      <form class="quiz" aria-labelledby="q2">
+        <fieldset><legend id="q2">2. You leave the chat page without pressing Stop. What does the browser's abort do?</legend>
+          <label class="option"><input type="radio" name="disconnect" value="cancel" data-feedback="Explicit cancellation uses POST /runs/cancel. Closing the fetch stream is a different action.">It cancels the run</label>
+          <label class="option"><input type="radio" name="disconnect" value="close" data-correct="true" data-feedback="It closes this connection. The API task can keep working; reload reads saved state rather than replaying the stream.">It closes the connection</label>
+          <label class="option"><input type="radio" name="disconnect" value="restart" data-feedback="The worker is a separate process. Aborting a browser fetch does not restart it.">It restarts the worker</label>
+        </fieldset>
+        <div class="actions"><button type="submit" disabled>Check prediction</button><button class="secondary" type="reset">Try again</button></div>
+        <p class="feedback" role="status" aria-live="polite" aria-atomic="true"></p>
+      </form>
+      <form class="quiz" aria-labelledby="q3">
+        <fieldset><legend id="q3">3. The router selects generate_document. What does dispatch choose directly?</legend>
+          <label class="option"><input type="radio" name="dispatch" value="worker" data-feedback="A later document service operation enqueues rendering. Dispatch itself selects graph nodes.">A new worker process</label>
+          <label class="option"><input type="radio" name="dispatch" value="connection" data-feedback="Routing occurs within the run that the existing request started.">A fresh browser connection</label>
+          <label class="option"><input type="radio" name="dispatch" value="graph" data-correct="true" data-feedback="The builder's conditional edges select the pipeline inside the API's graph execution. Trace document persistence later to find enqueue.">A graph execution path</label>
+        </fieldset>
+        <div class="actions"><button type="submit" disabled>Check prediction</button><button class="secondary" type="reset">Try again</button></div>
+        <p class="feedback" role="status" aria-live="polite" aria-atomic="true"></p>
+      </form>
+      <details><summary>Answer key and explanations</summary><p>1: Existing chat can continue. Its asyncio task runs in the API process. 2: It closes the connection. Explicit cancellation is a separate request. 3: A graph execution path. The selected pipeline may later enqueue a durable job.</p><p>These are implementation choices in Nexus, not rules that every streaming app must follow.</p></details>
+    </section>
+
+    <section aria-labelledby="trace">
+      <h2 id="trace">Now prove it in your editor</h2>
+      <ol class="steps">
+        <li>Open <a href="../../../backend/app/api/chat.py">backend/app/api/chat.py</a>. Find <code>send_message</code>. Follow <code>start_send</code> into <a href="../../../backend/app/services/runs.py">RunService</a>, then find <code>_launch</code>. Name the process containing the new task.</li>
+        <li>In <code>_drive</code>, find <code>graph.astream</code> and <code>run.events.put_nowait</code>. Return to <code>_frames</code> in the endpoint module. Identify the producer and consumer of the event queue.</li>
+        <li>Open <a href="../../../backend/app/worker.py">backend/app/worker.py</a> and find <code>_job_loop</code>. Follow <code>queue.claim</code> into <a href="../../../backend/app/jobs/queue.py">the jobs queue</a>. Identify the stored state that connects two separate processes.</li>
+      </ol>
+      <p class="small">Read only these functions today. You do not need to understand every helper or annotation to establish the process boundaries.</p>
+      <label class="writing-label" for="explanation">Explain back: draw the two paths and describe a disconnect</label>
+      <textarea id="explanation" aria-describedby="writing-help" placeholder="Browser → …&#10;API transaction → …&#10;When I close the tab, …"></textarea>
+      <p id="writing-help" class="small">This text is not saved. Copy it into the teaching conversation before closing the page. Ask follow-up questions about any unfamiliar line or term.</p>
+      <details><summary>Check your explanation against these criteria</summary><ul><li>The API process runs LangGraph; the provider performs real inference.</li><li>Live events pass through an in-memory queue into the SSE response and browser.</li><li>Durable worker jobs pass through the Postgres jobs table.</li><li>Closing a stream differs from cancelling a run and from an API crash.</li></ul><p>If you can explain these without looking, session 2 can focus on how text becomes frames. If a boundary is still unclear, ask for a smaller example first.</p></details>
+    </section>
+    <div class="actions"><a class="button" href="../reference/architecture-and-glossary.html">Keep the reference handy →</a><a href="../index.html">Back to your course</a></div>
+  </main>
+  <footer>Lesson 01 · Based on repository source inspected 8 December 2026 · No completion is recorded automatically.</footer>
+</body>
+</html>

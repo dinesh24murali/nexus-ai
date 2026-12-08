@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="A code-guided course for tracing and debugging Nexus AI.">
+  <title>Nexus AI · Learning workspace</title>
+  <link rel="stylesheet" href="assets/course.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="site-header">
+    <a class="brand" href="index.html">NEXUS / FIELD NOTES</a>
+    <nav aria-label="Course navigation"><a href="PLAN.md">Full roadmap</a><a href="reference/architecture-and-glossary.html">Reference</a><a href="RESOURCES.md">Sources</a></nav>
+  </header>
+  <main id="main">
+    <header class="hero">
+      <p class="eyebrow">Your codebase, explained through its execution</p>
+      <h1>Follow a request.<br>Find the failure.</h1>
+      <p class="lede">Learn how Nexus streams answers, waits for approval, chooses an intent, runs background work, and accounts for cost. Read a small piece of code, predict what it does, then check your reasoning.</p>
+      <div class="actions"><a class="button" href="lessons/0001-where-your-request-runs.html">Start: where your request runs →</a><a href="MISSION.md">Your learning mission</a></div>
+      <div class="meta"><span>8 sessions</span><span>20–30 minutes each</span><span>For a comfortable web developer</span></div>
+    </header>
+    <aside class="note" aria-label="Architecture finding">
+      <p><strong>First discovery: the queue is PostgreSQL.</strong> The intent router chooses a LangGraph path inside the API process. Specific operations enqueue durable jobs for a separate worker. Celery is not used in this build. <a href="../../adr/0007-postgres-job-queue.md">Read the decision.</a></p>
+    </aside>
+    <section aria-labelledby="route">
+      <h2 id="route">Your route through the code</h2>
+      <p>Lesson 1 is ready. Later lessons are created after reviewing your answers, so the pace follows what you understand. All eight sessions are specified in the <a href="PLAN.md">roadmap with source links and tests</a>.</p>
+      <ol class="course-grid">
+        <li class="available"><h3><a href="lessons/0001-where-your-request-runs.html">Map one request</a></h3><span class="tag">First lesson ready</span><p>Locate the browser, API, worker, and persisted state. Separate a run from its connection.</p></li>
+        <li><h3>Stream an answer</h3><p>Follow model chunks through SSE frames into the React message bubble.</p></li>
+        <li><h3>Pause for human approval</h3><p>Connect a saved checkpoint, approval card, resume POST, and new stream.</p></li>
+        <li><h3>Choose an intent</h3><p>Predict commands, model decisions, validation, and fallbacks.</p></li>
+        <li><h3>Hand work to the worker</h3><p>Trace enqueue, claim, retry, and completion through the jobs table.</p></li>
+        <li><h3>Calculate actual cost</h3><p>Account for cached input, output, helper calls, and embeddings.</p></li>
+        <li><h3>Explain budget decisions</h3><p>Distinguish daily spending, preflight estimates, and admission limits.</p></li>
+        <li><h3>Debug the entire workflow</h3><p>Trace research to PDF and choose evidence for five failure scenarios.</p></li>
+      </ol>
+    </section>
+    <section aria-labelledby="study">
+      <h2 id="study">A session ends with your explanation</h2>
+      <p>Start with a prediction, follow the code, and explain what changed in your understanding. Bring your answers or questions back to the teaching conversation. Opening a lesson does not mark it learned.</p>
+      <p>The pages work locally, without accounts, an application server, or paid API calls. Exercises do not save answers. Keep your notes in the conversation or your own document before closing a page.</p>
+      <p class="small">Source links may open as text or download in your browser. Use the printed paths and symbol names in your IDE when needed. Reading order and next steps live in <a href="NOTES.md">the teaching notes</a>.</p>
+    </section>
+  </main>
+  <footer>Nexus internals · Prepared 8 December 2026 · Repository behavior, not a generic framework tutorial.</footer>
+</body>
+</html>

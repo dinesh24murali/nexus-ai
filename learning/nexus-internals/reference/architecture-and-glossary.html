@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Nexus internals · Architecture and glossary</title>
+  <link rel="stylesheet" href="../assets/course.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="site-header"><a class="brand" href="../index.html">NEXUS / FIELD NOTES</a><nav aria-label="Course navigation"><a href="../lessons/0001-where-your-request-runs.html">Lesson 01</a><a href="../PLAN.md">Roadmap</a><a href="../RESOURCES.md">Sources</a></nav></header>
+  <main id="main" class="reading">
+    <header class="hero"><p class="eyebrow">Reference 01 / Print-friendly</p><h1>The execution map.</h1><p class="lede">Use this vocabulary while reading the code. The important question is: what owns the work, and what persists?</p></header>
+    <section aria-labelledby="paths"><h2 id="paths">Two paths through Nexus</h2>
+      <p class="flow"><strong>Live chat</strong><br>Browser POST → FastAPI → RunService asyncio task → LangGraph → model provider<br>Model output → graph stream → run.events → SSE frames → browser parser → React</p>
+      <p class="flow"><strong>Durable background work</strong><br>API service transaction → Postgres jobs table → worker claim → handler → persisted result<br>Browser refetch / polling → updated title or document state</p>
+      <p>The router and context loader start as parallel graph branches; dispatch joins them and selects a pipeline. This is inside the API process. Only explicit enqueue calls create worker jobs. The queue uses Postgres, not Celery.</p>
+      <p class="source">Sources: <a href="../../../backend/app/graph/builder.py">graph builder</a>, <a href="../../../backend/app/services/runs.py">RunService</a>, <a href="../../../backend/app/jobs/queue.py">job queue</a>, <a href="../../../frontend/src/features/chat/useChatRun.ts">chat hook</a>, <a href="../../../frontend/src/features/documents/api.ts">document polling</a>.</p>
+    </section>
+    <section aria-labelledby="terms"><h2 id="terms">Names that must stay distinct</h2><div class="table-wrap"><table>
+      <caption>Vocabulary for the code walkthroughs</caption>
+      <thead><tr><th scope="col">Term</th><th scope="col">Meaning in this repo</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">Conversation</th><td>The user-visible thread and its stored messages. Multiple runs can belong to it.</td></tr>
+        <tr><th scope="row">Run</th><td>One execution started by send, regenerate, or resume. The API owns it; it has its own run identifier and event queue.</td></tr>
+        <tr><th scope="row">Asyncio task</th><td>Scheduled execution within a Python process. Creating one does not enqueue a durable worker job.</td></tr>
+        <tr><th scope="row">Graph checkpoint</th><td>Persisted LangGraph state used to continue execution. The configurable thread ID is the conversation ID; a checkpoint is not a running Python stack.</td></tr>
+        <tr><th scope="row">SSE connection</th><td>The HTTP response carrying framed events to the browser. Its lifetime differs from that of the work.</td></tr>
+        <tr><th scope="row">Event queue</th><td><code>run.events</code>: an in-memory handoff from the API run to the HTTP response generator.</td></tr>
+        <tr><th scope="row">Background job</th><td>A durable row in Postgres with a kind, payload, status, and retry metadata. A separate worker claims it.</td></tr>
+        <tr><th scope="row">Intent / dispatch</th><td>The chosen purpose and the graph edge selection that sends execution to its pipeline.</td></tr>
+        <tr><th scope="row">HITL</th><td>Human in the loop: a graph pause that requires a user's decision before permitted execution continues.</td></tr>
+      </tbody>
+    </table></div></section>
+    <section aria-labelledby="inspect"><h2 id="inspect">Where to inspect first</h2><div class="table-wrap"><table>
+      <caption>Symptoms and starting points, not guaranteed diagnoses</caption>
+      <thead><tr><th scope="col">Symptom</th><th scope="col">First useful boundary</th></tr></thead>
+      <tbody>
+        <tr><td>No streamed text</td><td><a href="../../../backend/app/services/runs.py">_drive</a> emits deltas → <a href="../../../backend/app/api/chat.py">_frames</a> yields frames → <a href="../../../frontend/src/api/stream.ts">openStream</a> parses them. Check what reaches each boundary.</td></tr>
+        <tr><td>Approval seems stuck</td><td>Conversation pending interrupt and the resume POST. The previous SSE response has ended; approval does not travel back up it.</td></tr>
+        <tr><td>Wrong mode selected</td><td><a href="../../../backend/app/graph/router.py">Router decision</a>, command/flags, and emitted <code>route_selected</code>; then graph dispatch.</td></tr>
+        <tr><td>PDF stays pending</td><td>Document row → render job row → worker claim/handler → stored status → client polling.</td></tr>
+        <tr><td>Usage limit reached</td><td>Configured budgets and daily persisted spend; distinguish ordinary run admission from document/research preflight.</td></tr>
+      </tbody>
+    </table></div></section>
+    <aside class="note"><p><strong>Lifetime reminder:</strong> a browser disconnect stops delivery to that connection. An explicit cancel asks the API to stop work. An API crash loses in-process execution. A saved checkpoint or job row persists, but does not mean an interrupted chat automatically resumes.</p></aside>
+    <p class="source">Primary reading: <a href="../../../adr/0006-sse-streaming-protocol.md">ADR-0006 · streaming and recovery</a> and <a href="../../../adr/0007-postgres-job-queue.md">ADR-0007 · background jobs</a>. Future lessons add separate SSE, approval, job, and cost reference sheets.</p>
+  </main>
+  <footer>Reference 01 · Verified against source 8 December 2026 · Print using your browser's Print command.</footer>
+</body>
+</html>
